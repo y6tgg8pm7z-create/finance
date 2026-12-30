@@ -97,7 +97,7 @@ dialog::backdrop{background:#0008;-webkit-backdrop-filter:blur(3px);backdrop-fil
 <script>
 (function(){
 "use strict";
-const $=s=>document.querySelector(s),BUILD='1.001.01';
+const $=s=>document.querySelector(s),BUILD='1.0003';
 const CATS={Spesa:'#178a63',Cibo:'#c27c0e',Trasporti:'#0a7f8a',Svago:'#8a3fbf',Shopping:'#c2317a',Casa:'#8a5a3b',Altro:'#7a7f8f'},INC={Stipendio:'#127a4d',Regalo:'#c2317a',Vendita:'#0a7f8a',Altro:'#7a7f8f'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=c=>(c/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
