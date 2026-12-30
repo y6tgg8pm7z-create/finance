@@ -49,7 +49,7 @@ label{display:block;font-size:12px;font-weight:700;color:var(--mut);margin:0 0 5
 .meter.over i{background:var(--bad)}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;background:var(--soft);padding:4px;border-radius:18px}
 .seg button{background:none;padding:6px 4px;font-size:14px;overflow-wrap:anywhere}
-.seg button[aria-pressed=true]{background:var(--card);color:var(--acc);box-shadow:0 2px 10px -4px #0006}
+.seg button[aria-pressed=true]{background:linear-gradient(135deg,var(--acc),var(--acc2));color:var(--accink);box-shadow:0 2px 10px -4px #0006}
 .day{font-size:13px;font-weight:800;color:var(--mut);margin:4px 2px -6px;display:flex;justify-content:space-between}
 .list{padding:4px 14px}
 .tx{display:flex;align-items:center;gap:12px;width:100%;background:none;text-align:left;padding:12px 0;border-radius:0;border-top:1px solid var(--line)}.tx:first-child{border:0}
@@ -91,7 +91,7 @@ dialog::backdrop{background:#0008;-webkit-backdrop-filter:blur(3px);backdrop-fil
 <script>
 (function(){
 "use strict";
-const $=s=>document.querySelector(s),BUILD='1.000.00';
+const $=s=>document.querySelector(s),BUILD='1.001.00';
 const CATS={Spesa:'#178a63',Cibo:'#c27c0e',Trasporti:'#0a7f8a',Svago:'#8a3fbf',Shopping:'#c2317a',Casa:'#8a5a3b',Altro:'#7a7f8f'},INC={Stipendio:'#127a4d',Regalo:'#c2317a',Vendita:'#0a7f8a',Altro:'#7a7f8f'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=c=>(c/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
@@ -143,7 +143,7 @@ function connect(){
   });
 }
 const canPush=()=>'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
-let nmsg='';
+let nmsg='',newCash=false;
 const say=t=>{nmsg=t;const e=$('#nmsg');if(e)e.textContent=t};
 async function register(on){
   if(!me||!canPush()||Notification.permission!=='granted')return;
@@ -181,6 +181,7 @@ const monthDate=o=>{const n=new Date();return new Date(n.getFullYear(),n.getMont
 const inMonth=o=>{const k=iso(monthDate(o)).slice(0,7);return data.tx.filter(t=>t.date.startsWith(k))};
 const sum=a=>a.reduce((s,t)=>s+t.amt,0);
 const out=a=>a.filter(t=>!t.inc);
+const isCash=p=>p==='cash'||!!(data.cards.find(c=>c.id===p)||{}).cash;
 const payName=p=>p==='cash'?'Contanti':(data.cards.find(c=>c.id===p)||{name:'Conto rimosso'}).name;
 const net=p=>data.tx.filter(t=>t.pay===p).reduce((s,t)=>s+(t.inc?t.amt:-t.amt),0);
 const startOf=p=>(p==='cash'?data.cashStart:(data.cards.find(c=>c.id===p)||{}).start)||0;
@@ -200,7 +201,7 @@ function vHome(){
   '<div class="hero"><span class="lbl">Soldi che hai ora</span><b class="big">'+eur(places().reduce((a,c)=>a+balance(c.id),0))+'</b><div class="bals">'+places().map(c=>'<div><span>'+esc(c.name)+'</span><b>'+eur(balance(c.id))+'</b></div>').join('')+'</div></div>'+
   '<div class="card">'+monthBar()+'<div class="io"><div><span>Uscite</span><b>'+eur(spent)+'</b></div><div><span>Entrate</span><b class="pos">'+eur(income)+'</b></div></div>'+(b?'<div class="meter'+(spent>b?' over':'')+'"><i style="width:'+Math.min(100,spent/b*100)+'%"></i></div><p class="sub" style="margin-top:6px">'+(spent>b?'Superato il limite di '+eur(spent-b):'Restano '+eur(b-spent)+' del limite di '+eur(b))+'</p>':'')+'</div>'+
   '<div class="chips">'+[['all','Tutte'],['cash','Contanti']].concat(data.cards.map(c=>[c.id,c.name])).map(f=>'<button data-a="filter" data-id="'+f[0]+'" aria-pressed="'+(filter===f[0])+'">'+esc(f[1])+'</button>').join('')+'</div>'+
-  (days.map(d=>{const l=shown.filter(t=>t.date===d),s=sum(out(l));return '<p class="day"><span>'+label(d)+'</span><span>'+(s?eur(s):'')+'</span></p><div class="card list">'+l.map(t=>'<button class="tx" data-a="form" data-id="'+t.id+'"><span class="ic '+(t.pay==='cash'?'cash':'bank')+'" role="img" aria-label="'+(t.pay==='cash'?'Contanti':'Conto')+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+(t.pay==='cash'?'<rect x="2.500" y="6" width="19" height="12" rx="2.500"/><circle cx="12" cy="12" r="2.800"/><path d="M6 12h.01M18 12h.01"/>':'<path d="M3 9.500 12 4l9 5.500zM5 10v7M10 10v7M14 10v7M19 10v7M3 20h18"/>')+'</svg></span><span class="grow"><strong>'+esc(t.name)+'</strong><span class="sub">'+esc([t.place,t.cat,payName(t.pay)].filter(Boolean).join(' · '))+'</span></span><span class="amt'+(t.inc?' in':'')+'">'+(t.inc?'+':'−')+eur(t.amt)+'</span></button>').join('')+'</div>'}).join('')||empty('Nessuna transazione','Tocca "+ Nuova" per aggiungerne una.'))+'</div>';
+  (days.map(d=>{const l=shown.filter(t=>t.date===d),s=sum(out(l));return '<p class="day"><span>'+label(d)+'</span><span>'+(s?eur(s):'')+'</span></p><div class="card list">'+l.map(t=>'<button class="tx" data-a="form" data-id="'+t.id+'"><span class="ic '+(isCash(t.pay)?'cash':'bank')+'" role="img" aria-label="'+(isCash(t.pay)?'Contanti':'Conto')+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+(isCash(t.pay)?'<rect x="2.500" y="6" width="19" height="12" rx="2.500"/><circle cx="12" cy="12" r="2.800"/><path d="M6 12h.01M18 12h.01"/>':'<path d="M3 9.500 12 4l9 5.500zM5 10v7M10 10v7M14 10v7M19 10v7M3 20h18"/>')+'</svg></span><span class="grow"><strong>'+esc(t.name)+'</strong><span class="sub">'+esc([t.place,t.cat,payName(t.pay)].filter(Boolean).join(' · '))+'</span></span><span class="amt'+(t.inc?' in':'')+'">'+(t.inc?'+':'−')+eur(t.amt)+'</span></button>').join('')+'</div>'}).join('')||empty('Nessuna transazione','Tocca "+ Nuova" per aggiungerne una.'))+'</div>';
 }
 function vStats(){
   const inc=kind==='in',pick=a=>a.filter(t=>t.inc===inc),C=inc?INC:CATS,word=inc?'entrate':'uscite';
@@ -223,8 +224,8 @@ const account=()=>'<div class="card stack"><h3>Account</h3><p class="sub">'+esc(
 const vLogin=()=>'<div class="top"><h1>Opzioni</h1></div><div class="stack"><form class="card stack" id="login"><h3>Accedi</h3><div><label for="em">Email</label><input id="em" type="email" autocomplete="username" required></div><div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div><button class="pri">Accedi</button><p class="sub" id="authmsg" role="status"></p></form>'+ver()+'</div>';
 function vMore(){
   return '<div class="top"><h1>Opzioni</h1></div><div class="stack">'+account()+'<form class="card stack" id="bform"><h3>Limite mensile</h3><div><label for="bu">Importo in euro (vuoto = nessun limite)</label><input id="bu" inputmode="decimal" value="'+(data.budget?String(data.budget/100).replace('.',','):'')+'"></div><button class="pri">Salva limite</button><p class="sub" id="bmsg" role="status"></p></form>'+
-  '<div class="card stack"><h3>I tuoi conti</h3><form class="stack" id="sform"><p class="sub">Scrivi quanto hai adesso: da lì in poi l\'app aggiorna il saldo da sola.</p>'+places().map(c=>'<div><label for="s_'+c.id+'">'+esc(c.name)+'</label><div class="row"><input id="s_'+c.id+'" data-bal="'+c.id+'" class="grow" inputmode="decimal" value="'+plain(balance(c.id))+'">'+(c.id==='cash'?'':'<button type="button" class="danger" data-a="delcard" data-id="'+esc(c.id)+'">Rimuovi</button>')+'</div></div>').join('')+'<button class="pri">Salva saldi</button><p class="sub" id="smsg" role="status"></p></form>'+
-  '<form class="stack sect" id="cform"><div><label for="cn">Nuovo conto</label><input id="cn" placeholder="Nome del conto" required maxlength="24"></div><div><label for="cs">Quanto c\'è adesso</label><input id="cs" inputmode="decimal" placeholder="0,00"></div><button class="pri">Aggiungi conto</button><p class="sub" id="cmsg" role="status"></p></form><p class="sub">Scrivi solo un nome, mai IBAN o numeri di carta.</p></div>'+notifCard()+'<p class="foot">Versione build: '+BUILD+'</p></div>';
+  '<div class="card stack"><h3>I tuoi conti</h3><form class="stack" id="sform"><p class="sub">Scrivi quanto hai adesso: da lì in poi l\'app aggiorna il saldo da sola.</p>'+places().map(c=>'<div><label for="s_'+c.id+'">'+esc(c.name)+(c.cash?' · contanti':c.id==='cash'?'':' · in banca')+'</label><div class="row"><input id="s_'+c.id+'" data-bal="'+c.id+'" class="grow" inputmode="decimal" value="'+plain(balance(c.id))+'">'+(c.id==='cash'?'':'<button type="button" class="danger" data-a="delcard" data-id="'+esc(c.id)+'">Rimuovi</button>')+'</div></div>').join('')+'<button class="pri">Salva saldi</button><p class="sub" id="smsg" role="status"></p></form>'+
+  '<form class="stack sect" id="cform"><div><label>Tipo di conto</label><div class="seg">'+[[false,'In banca'],[true,'In contanti']].map(o=>'<button type="button" data-a="newtype" data-id="'+(o[0]?1:0)+'" aria-pressed="'+(newCash===o[0])+'">'+o[1]+'</button>').join('')+'</div></div><div><label for="cn">Nuovo conto</label><input id="cn" placeholder="Nome del conto" required maxlength="24"></div><div><label for="cs">Quanto c\'è adesso</label><input id="cs" inputmode="decimal" placeholder="0,00"></div><button class="pri">Aggiungi conto</button><p class="sub" id="cmsg" role="status"></p></form><p class="sub">Scrivi solo un nome, mai IBAN o numeri di carta.</p></div>'+notifCard()+'<p class="foot">Versione build: '+BUILD+'</p></div>';
 }
 const ICONS={home:['Spese','<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h3"/>'],stats:['Riepilogo','<path d="M5 20v-8M12 20V4M19 20v-11"/>'],more:['Opzioni','<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>']};
 function render(){
@@ -272,6 +273,7 @@ document.addEventListener('click',e=>{
   else if(a==='prev'){off--;render()}
   else if(a==='next'){off++;render()}
   else if(a==='delcard'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Conferma';return}if(filter===id)filter='all';config({cards:data.cards.filter(c=>c.id!==id)});render()}
+  else if(a==='newtype'){newCash=id==='1';render()}
   else if(a==='notif')toggleNotif(id);
   else if(a==='logout')register(false).catch(()=>{}).then(()=>auth.signOut()).catch(fail);
 });
@@ -279,7 +281,7 @@ document.addEventListener('change',e=>{if(e.target.id==='nt'&&e.target.value){no
 document.addEventListener('submit',e=>{
   if(e.target.id==='login'){e.preventDefault();const m=t=>{const x=$('#authmsg');if(x)x.textContent=t};if(!auth)return m('Sei offline. Riapri l\'app con la connessione.');m('Accesso…');
     auth.signInWithEmailAndPassword($('#em').value.trim(),$('#pw').value).catch(x=>m({'auth/invalid-credential':'Email o password sbagliate.','auth/invalid-email':'Email non valida.','auth/network-request-failed':'Nessuna connessione. Riprova.','auth/too-many-requests':'Troppi tentativi. Aspetta qualche minuto.'}[x.code]||'Accesso non riuscito ('+x.code+').'))}
-  if(e.target.id==='cform'){e.preventDefault();const n=$('#cn').value.trim();if(!n)return;const raw=$('#cs').value.trim(),v=raw?money(raw):0;if(isNaN(v))return $('#cmsg').textContent='Importo non valido.';document.querySelectorAll('#cform input').forEach(i=>{i.value='';delete i.dataset.dirty});document.activeElement.blur();config({cards:data.cards.concat({id:uid(),name:n,start:v})});render()}
+  if(e.target.id==='cform'){e.preventDefault();const n=$('#cn').value.trim();if(!n)return;const raw=$('#cs').value.trim(),v=raw?money(raw):0;if(isNaN(v))return $('#cmsg').textContent='Importo non valido.';document.querySelectorAll('#cform input').forEach(i=>{i.value='';delete i.dataset.dirty});document.activeElement.blur();config({cards:data.cards.concat({id:uid(),name:n,start:v,cash:newCash})});render()}
   if(e.target.id==='sform'){e.preventDefault();const l=[...document.querySelectorAll('[data-bal]')].map(i=>[i.dataset.bal,money(i.value)]);if(l.some(x=>isNaN(x[1])))return $('#smsg').textContent='Controlla gli importi, per esempio 250,00.';const cards=data.cards.map(c=>{const x=l.find(y=>y[0]===c.id);return x?Object.assign({},c,{start:x[1]-net(c.id)}):c}),cash=l.find(y=>y[0]==='cash');document.querySelectorAll('[data-bal]').forEach(i=>delete i.dataset.dirty);document.activeElement.blur();config({cards,cashStart:cash?cash[1]-net('cash'):data.cashStart});render();$('#smsg').textContent='Saldi salvati.'}
   if(e.target.id==='bform'){e.preventDefault();const v=$('#bu').value.trim(),c=v?parse(v):0;if(isNaN(c))return $('#bmsg').textContent='Importo non valido.';delete $('#bu').dataset.dirty;document.activeElement.blur();config({budget:c});render();$('#bmsg').textContent='Salvato.'}
 });
