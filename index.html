@@ -83,15 +83,21 @@ dialog[open]{animation:sheet .4s var(--spring)}@keyframes sheet{from{transform:t
 dialog::backdrop{background:#0008;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 #imp{font-size:40px;font-weight:800;text-align:center;background:none;font-variant-numeric:tabular-nums}
 .foot{text-align:center;font-size:12px;color:var(--mut);margin-top:20px}[hidden]{display:none!important}body.typing nav{display:none}#sync{font-size:12px;color:var(--mut);margin-top:20px;text-align:center}
+#lock{margin:0;width:100%;max-width:100%;height:100%;max-height:100%;border-radius:0;background:var(--bg);padding:calc(env(safe-area-inset-top) + 24px) 24px calc(env(safe-area-inset-bottom) + 24px);animation:none}
+#lock[open]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center}
+.dots{display:flex;gap:14px}.dots i{width:15px;height:15px;border-radius:50%;border:2px solid var(--acc)}.dots i.on{border-color:transparent;background:linear-gradient(135deg,var(--acc),var(--acc2))}
+.pad{display:grid;grid-template-columns:repeat(3,76px);gap:14px}.pad button{height:76px;border-radius:50%;font-size:28px;padding:0}.pad .alt{background:none;font-size:22px}
+#pmsg2{min-height:22px;color:var(--bad);font-weight:700;font-size:14px}
+.link{background:none;color:var(--mut);font-size:13px}
 </style></head><body>
-<main id="app"></main><nav id="nav"></nav><dialog id="dlg"></dialog>
+<main id="app"></main><nav id="nav"></nav><dialog id="dlg"></dialog><dialog id="lock" aria-labelledby="pt"></dialog>
 <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth-compat.js" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore-compat.js" crossorigin="anonymous"></script>
 <script>
 (function(){
 "use strict";
-const $=s=>document.querySelector(s),BUILD='1.001.00';
+const $=s=>document.querySelector(s),BUILD='1.001.01';
 const CATS={Spesa:'#178a63',Cibo:'#c27c0e',Trasporti:'#0a7f8a',Svago:'#8a3fbf',Shopping:'#c2317a',Casa:'#8a5a3b',Altro:'#7a7f8f'},INC={Stipendio:'#127a4d',Regalo:'#c2317a',Vendita:'#0a7f8a',Altro:'#7a7f8f'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=c=>(c/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
@@ -124,7 +130,7 @@ function connect(){
       unsub.forEach(f=>f());unsub=[];got={};pend={};ready=true;
       Object.assign(data,{cards:[],tx:[],budget:0,cashStart:0});filter='all';off=0;
       me=u?{uid:u.uid,email:u.email}:null;db=u?store:null;
-      if(!u){tab='more';syncMsg='Accedi per vedere le tue spese';return render()}
+      if(!u){writePin(null);unlock();tab='more';syncMsg='Accedi per vedere le tue spese';return render()}
       if(tab==='more')tab='home';
       unsub.push(cfgRef().onSnapshot({includeMetadataChanges:true},d=>{
         pend.cfg=d.metadata.hasPendingWrites;
@@ -138,10 +144,52 @@ function connect(){
         if(q.size||!q.metadata.fromCache)got.tx=true;
         status();render()},fail));
       register(notif.all).catch(()=>{});
+      if(!readPin()&&!locked)lock('new');
       render();
     });
   });
 }
+/* ---------- PIN di 6 cifre (solo su questo telefono) ---------- */
+const PINKEY='spese.v1pin',lockEl=$('#lock');
+let locked=false,mode='check',typed='',first='',busy=false,pinMsg='';
+const readPin=()=>{try{return JSON.parse(localStorage.getItem(PINKEY))}catch(e){return null}};
+const writePin=v=>{try{v?localStorage.setItem(PINKEY,JSON.stringify(v)):localStorage.removeItem(PINKEY)}catch(e){}};
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function hashPin(pin,salt){
+  const enc=new TextEncoder(),k=await crypto.subtle.importKey('raw',enc.encode(pin),'PBKDF2',false,['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:150000},k,256));
+}
+function paintLock(){
+  const title={check:'Inserisci il PIN',new:'Crea un PIN di 6 cifre',confirm:'Ripeti il PIN'}[mode];
+  lockEl.innerHTML='<h2 id="pt">'+title+'</h2><div class="dots" role="status" aria-label="'+typed.length+' cifre su 6">'+[0,1,2,3,4,5].map(i=>'<i'+(i<typed.length?' class="on"':'')+'></i>').join('')+'</div><p id="pmsg2" role="alert">'+pinMsg+'</p><div class="pad">'+[1,2,3,4,5,6,7,8,9].map(n=>'<button data-pin="'+n+'">'+n+'</button>').join('')+'<span></span><button data-pin="0">0</button><button class="alt" data-pin="del" aria-label="Cancella">⌫</button></div>'+(mode==='check'?'<button class="link" data-pin="forgot">PIN dimenticato? Esci e accedi con la password</button>':'');
+}
+function lock(m){locked=true;mode=m;typed='';first='';pinMsg='';paintLock();if(!lockEl.open)lockEl.showModal()}
+function unlock(){locked=false;typed='';first='';if(lockEl.open)lockEl.close()}
+async function press(k){
+  if(busy)return;
+  if(k==='forgot'){writePin(null);unlock();if(dlg.open)dlg.close();register(false).catch(()=>{}).then(()=>auth&&auth.signOut()).catch(fail);return}
+  if(k==='del'){typed=typed.slice(0,-1);return paintLock()}
+  const p=readPin(),wait=p&&p.until?Math.ceil((p.until-Date.now())/1000):0;
+  if(mode==='check'&&wait>0){pinMsg='Troppi tentativi: aspetta '+wait+' secondi.';return paintLock()}
+  typed+=k;pinMsg='';paintLock();
+  if(typed.length<6)return;
+  busy=true;
+  try{
+    if(mode==='new'){first=typed;typed='';mode='confirm'}
+    else if(mode==='confirm'){
+      if(typed!==first){mode='new';typed='';first='';pinMsg='I due PIN non coincidono. Riprova.'}
+      else{const salt=uid()+uid();writePin({salt,hash:await hashPin(typed,salt)});unlock();return}
+    }else if(await hashPin(typed,p.salt)===p.hash){p.fails=0;p.until=0;writePin(p);unlock();return}
+    else{typed='';p.fails=(p.fails||0)+1;if(p.fails>=5)p.until=Date.now()+30000;writePin(p);pinMsg=p.fails>=5?'Troppi tentativi: aspetta 30 secondi.':'PIN sbagliato.'}
+    paintLock();
+  }finally{busy=false}
+}
+lockEl.addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(b)press(b.dataset.pin)});
+lockEl.addEventListener('cancel',e=>e.preventDefault());
+lockEl.addEventListener('close',()=>{if(locked)lockEl.showModal()});
+document.addEventListener('keydown',e=>{if(!locked)return;if(/^\d$/.test(e.key))press(e.key);else if(e.key==='Backspace')press('del')});
+/* si richiude quando l'app va in secondo piano */
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&me&&readPin())lock('check')});
 const canPush=()=>'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
 let nmsg='',newCash=false;
 const say=t=>{nmsg=t;const e=$('#nmsg');if(e)e.textContent=t};
@@ -220,7 +268,7 @@ function notifCard(){
   return '<div class="card stack"><h3>Notifiche</h3>'+sw('all','Notifiche')+'<div class="sect'+(off?' off':'')+'">'+sw('daily','Ricordami di segnare le spese',off)+'<div class="opt"><label for="nt" style="margin:0">Orario</label><input id="nt" type="time" value="'+n.time+'"'+(off||!n.daily?' disabled':'')+'></div>'+sw('limit','Sono vicino al limite mensile',off)+'</div><p class="sub" id="nmsg" role="status">'+esc(nmsg)+'</p></div>';
 }
 const ver=()=>'<p class="foot">Versione build: '+BUILD+'</p>';
-const account=()=>'<div class="card stack"><h3>Account</h3><p class="sub">'+esc(me.email)+'</p><button data-a="logout">Esci</button></div>';
+const account=()=>'<div class="card stack"><h3>Account</h3><p class="sub">'+esc(me.email)+'</p><button data-a="newpin">Cambia PIN</button><button data-a="logout">Esci</button></div>';
 const vLogin=()=>'<div class="top"><h1>Opzioni</h1></div><div class="stack"><form class="card stack" id="login"><h3>Accedi</h3><div><label for="em">Email</label><input id="em" type="email" autocomplete="username" required></div><div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div><button class="pri">Accedi</button><p class="sub" id="authmsg" role="status"></p></form>'+ver()+'</div>';
 function vMore(){
   return '<div class="top"><h1>Opzioni</h1></div><div class="stack">'+account()+'<form class="card stack" id="bform"><h3>Limite mensile</h3><div><label for="bu">Importo in euro (vuoto = nessun limite)</label><input id="bu" inputmode="decimal" value="'+(data.budget?String(data.budget/100).replace('.',','):'')+'"></div><button class="pri">Salva limite</button><p class="sub" id="bmsg" role="status"></p></form>'+
@@ -273,6 +321,7 @@ document.addEventListener('click',e=>{
   else if(a==='prev'){off--;render()}
   else if(a==='next'){off++;render()}
   else if(a==='delcard'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Conferma';return}if(filter===id)filter='all';config({cards:data.cards.filter(c=>c.id!==id)});render()}
+  else if(a==='newpin')lock('new');
   else if(a==='newtype'){newCash=id==='1';render()}
   else if(a==='notif')toggleNotif(id);
   else if(a==='logout')register(false).catch(()=>{}).then(()=>auth.signOut()).catch(fail);
@@ -290,6 +339,7 @@ document.addEventListener('input',e=>{if($('#app').contains(e.target))e.target.d
 document.addEventListener('focusin',e=>{if(typing(e.target))document.body.classList.add('typing')});
 document.addEventListener('focusout',()=>setTimeout(()=>document.body.classList.toggle('typing',typing(document.activeElement)),50));
 addEventListener('online',status);addEventListener('offline',status);
+if(readPin())lock('check');
 enter();connect();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
