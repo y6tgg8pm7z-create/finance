@@ -97,7 +97,7 @@ dialog::backdrop{background:#0008;-webkit-backdrop-filter:blur(3px);backdrop-fil
 <script>
 (function(){
 "use strict";
-const $=s=>document.querySelector(s),BUILD='1.0003';
+const $=s=>document.querySelector(s),BUILD='1.0004';
 const CATS={Spesa:'#178a63',Cibo:'#c27c0e',Trasporti:'#0a7f8a',Svago:'#8a3fbf',Shopping:'#c2317a',Casa:'#8a5a3b',Altro:'#7a7f8f'},INC={Stipendio:'#127a4d',Regalo:'#c2317a',Vendita:'#0a7f8a',Altro:'#7a7f8f'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=c=>(c/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
@@ -132,17 +132,7 @@ function connect(){
       me=u?{uid:u.uid,email:u.email}:null;db=u?store:null;
       if(!u){writePin(null);unlock();tab='more';syncMsg='Accedi per vedere le tue spese';return render()}
       if(tab==='more')tab='home';
-      unsub.push(cfgRef().onSnapshot({includeMetadataChanges:true},d=>{
-        pend.cfg=d.metadata.hasPendingWrites;
-        const v=d.data()||{};data.cards=v.cards||[];data.budget=v.budget||0;data.cashStart=v.cashStart||0;
-        /* senza rete e senza copia salvata non si parte da zero, per non sovrascrivere */
-        if(d.exists||!d.metadata.fromCache)got.cfg=true;
-        status();render()},fail));
-      unsub.push(db.collection('spese/'+me.uid+'/tx').onSnapshot({includeMetadataChanges:true},q=>{
-        pend.tx=q.metadata.hasPendingWrites;
-        data.tx=q.docs.map(d=>Object.assign({},d.data(),{id:d.id}));
-        if(q.size||!q.metadata.fromCache)got.tx=true;
-        status();render()},fail));
+      listen();
       register(notif.all).catch(()=>{});
       if(!readPin()&&!locked)lock('new');
       render();
@@ -178,8 +168,8 @@ async function press(k){
     if(mode==='new'){first=typed;typed='';mode='confirm'}
     else if(mode==='confirm'){
       if(typed!==first){mode='new';typed='';first='';pinMsg='I due PIN non coincidono. Riprova.'}
-      else{const salt=uid()+uid();writePin({salt,hash:await hashPin(typed,salt)});unlock();return}
-    }else if(await hashPin(typed,p.salt)===p.hash){p.fails=0;p.until=0;writePin(p);unlock();return}
+      else{const salt=uid()+uid();writePin({salt,hash:await hashPin(typed,salt)});unlock();refresh();return}
+    }else if(await hashPin(typed,p.salt)===p.hash){p.fails=0;p.until=0;writePin(p);unlock();refresh();return}
     else{typed='';p.fails=(p.fails||0)+1;if(p.fails>=5)p.until=Date.now()+30000;writePin(p);pinMsg=p.fails>=5?'Troppi tentativi: aspetta 30 secondi.':'PIN sbagliato.'}
     paintLock();
   }finally{busy=false}
@@ -189,7 +179,31 @@ lockEl.addEventListener('cancel',e=>e.preventDefault());
 lockEl.addEventListener('close',()=>{if(locked)lockEl.showModal()});
 document.addEventListener('keydown',e=>{if(!locked)return;if(/^\d$/.test(e.key))press(e.key);else if(e.key==='Backspace')press('del')});
 /* si richiude quando l'app va in secondo piano */
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&me&&readPin())lock('check')});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){if(me&&readPin())lock('check')}else if(me&&!locked){listen();render()}});
+/* ---------- lettura dei dati ---------- */
+const txCol=()=>db.collection('spese/'+me.uid+'/tx');
+function useCfg(d){
+  const v=d.data()||{};data.cards=v.cards||[];data.budget=v.budget||0;data.cashStart=v.cashStart||0;
+  /* senza rete e senza copia salvata non si parte da zero, per non sovrascrivere */
+  if(d.exists||!d.metadata.fromCache)got.cfg=true;
+  status();render();
+}
+function useTx(q){
+  data.tx=q.docs.map(d=>Object.assign({},d.data(),{id:d.id}));
+  if(q.size||!q.metadata.fromCache)got.tx=true;
+  status();render();
+}
+function listen(){
+  unsub.forEach(f=>f());
+  unsub=[cfgRef().onSnapshot({includeMetadataChanges:true},d=>{pend.cfg=d.metadata.hasPendingWrites;useCfg(d)},fail),
+    txCol().onSnapshot({includeMetadataChanges:true},q=>{pend.tx=q.metadata.hasPendingWrites;useTx(q)},fail)];
+  /* in più si chiede subito al server, senza aspettare che cambi qualcosa */
+  const uidNow=me.uid,still=()=>me&&me.uid===uidNow;
+  cfgRef().get({source:'server'}).then(d=>{if(still())useCfg(d)}).catch(()=>{});
+  txCol().get({source:'server'}).then(q=>{if(still())useTx(q)}).catch(()=>{});
+}
+/* dopo il PIN o al ritorno nell'app si ricarica e si ridisegna */
+function refresh(){if(!me)return;off=0;filter='all';listen();enter()}
 const canPush=()=>'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
 let nmsg='',newCash=false;
 const say=t=>{nmsg=t;const e=$('#nmsg');if(e)e.textContent=t};
@@ -249,7 +263,13 @@ function vHome(){
   '<div class="hero"><span class="lbl">Soldi che hai ora</span><b class="big">'+eur(places().reduce((a,c)=>a+balance(c.id),0))+'</b><div class="bals">'+places().map(c=>'<div><span>'+esc(c.name)+'</span><b>'+eur(balance(c.id))+'</b></div>').join('')+'</div></div>'+
   '<div class="card">'+monthBar()+'<div class="io"><div><span>Uscite</span><b>'+eur(spent)+'</b></div><div><span>Entrate</span><b class="pos">'+eur(income)+'</b></div></div>'+(b?'<div class="meter'+(spent>b?' over':'')+'"><i style="width:'+Math.min(100,spent/b*100)+'%"></i></div><p class="sub" style="margin-top:6px">'+(spent>b?'Superato il limite di '+eur(spent-b):'Restano '+eur(b-spent)+' del limite di '+eur(b))+'</p>':'')+'</div>'+
   '<div class="chips">'+[['all','Tutte'],['cash','Contanti']].concat(data.cards.map(c=>[c.id,c.name])).map(f=>'<button data-a="filter" data-id="'+f[0]+'" aria-pressed="'+(filter===f[0])+'">'+esc(f[1])+'</button>').join('')+'</div>'+
-  (days.map(d=>{const l=shown.filter(t=>t.date===d),s=sum(out(l));return '<p class="day"><span>'+label(d)+'</span><span>'+(s?eur(s):'')+'</span></p><div class="card list">'+l.map(t=>'<button class="tx" data-a="form" data-id="'+t.id+'"><span class="ic '+(isCash(t.pay)?'cash':'bank')+'" role="img" aria-label="'+(isCash(t.pay)?'Contanti':'Conto')+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+(isCash(t.pay)?'<rect x="2.500" y="6" width="19" height="12" rx="2.500"/><circle cx="12" cy="12" r="2.800"/><path d="M6 12h.01M18 12h.01"/>':'<path d="M3 9.500 12 4l9 5.500zM5 10v7M10 10v7M14 10v7M19 10v7M3 20h18"/>')+'</svg></span><span class="grow"><strong>'+esc(t.name)+'</strong><span class="sub">'+esc([t.place,t.cat,payName(t.pay)].filter(Boolean).join(' · '))+'</span></span><span class="amt'+(t.inc?' in':'')+'">'+(t.inc?'+':'−')+eur(t.amt)+'</span></button>').join('')+'</div>'}).join('')||empty('Nessuna transazione','Tocca "+ Nuova" per aggiungerne una.'))+'</div>';
+  (days.map(d=>{const l=shown.filter(t=>t.date===d),s=sum(out(l));return '<p class="day"><span>'+label(d)+'</span><span>'+(s?eur(s):'')+'</span></p><div class="card list">'+l.map(t=>'<button class="tx" data-a="form" data-id="'+t.id+'"><span class="ic '+(isCash(t.pay)?'cash':'bank')+'" role="img" aria-label="'+(isCash(t.pay)?'Contanti':'Conto')+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+(isCash(t.pay)?'<rect x="2.500" y="6" width="19" height="12" rx="2.500"/><circle cx="12" cy="12" r="2.800"/><path d="M6 12h.01M18 12h.01"/>':'<path d="M3 9.500 12 4l9 5.500zM5 10v7M10 10v7M14 10v7M19 10v7M3 20h18"/>')+'</svg></span><span class="grow"><strong>'+esc(t.name)+'</strong><span class="sub">'+esc([t.place,t.cat,payName(t.pay)].filter(Boolean).join(' · '))+'</span></span><span class="amt'+(t.inc?' in':'')+'">'+(t.inc?'+':'−')+eur(t.amt)+'</span></button>').join('')+'</div>'}).join('')||emptyMonth())+'</div>';
+}
+function emptyMonth(){
+  const first=iso(monthDate()).slice(0,7),older=data.tx.filter(t=>(filter==='all'||t.pay===filter)&&t.date.slice(0,7)<first).map(t=>t.date).sort().pop();
+  if(!older)return empty('Nessuna transazione','Tocca "+ Nuova" per aggiungerne una.');
+  const d=new Date(older.slice(0,7)+'-01T12:00'),n=new Date(),o=(d.getFullYear()-n.getFullYear())*12+d.getMonth()-n.getMonth();
+  return '<div class="card stack" style="text-align:center"><h3>Nessuna transazione in questo mese</h3><button data-a="goto" data-id="'+o+'">Vedi '+d.toLocaleDateString('it-IT',{month:'long',year:'numeric'})+'</button></div>';
 }
 function vStats(){
   const inc=kind==='in',pick=a=>a.filter(t=>t.inc===inc),C=inc?INC:CATS,word=inc?'entrate':'uscite';
@@ -318,6 +338,7 @@ document.addEventListener('click',e=>{
   else if(a==='form')form(id);
   else if(a==='kind'){kind=id;render()}
   else if(a==='filter'){filter=id;render()}
+  else if(a==='goto'){off=Number(id);render()}
   else if(a==='prev'){off--;render()}
   else if(a==='next'){off++;render()}
   else if(a==='delcard'){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Conferma';return}if(filter===id)filter='all';config({cards:data.cards.filter(c=>c.id!==id)});render()}
@@ -338,7 +359,7 @@ const typing=e=>e&&e.matches&&e.matches('input');
 document.addEventListener('input',e=>{if($('#app').contains(e.target))e.target.dataset.dirty=1});
 document.addEventListener('focusin',e=>{if(typing(e.target))document.body.classList.add('typing')});
 document.addEventListener('focusout',()=>setTimeout(()=>document.body.classList.toggle('typing',typing(document.activeElement)),50));
-addEventListener('online',status);addEventListener('offline',status);
+addEventListener('online',()=>{status();if(me)listen()});addEventListener('offline',status);
 if(readPin())lock('check');
 enter();connect();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
